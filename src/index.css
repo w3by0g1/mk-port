@@ -1425,6 +1425,7 @@ html:has(.dir-landing) body {
 
   .dir-float,
   .dir-sound,
+  .dir-sound-col,
   .dir-caption {
     display: none;
   }

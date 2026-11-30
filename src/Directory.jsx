@@ -1360,8 +1360,15 @@ function Directory() {
         <Lines
           items={profile.releases}
           turn={down(below(2), footAt + mixes)}
-          after={(style) => <SoundLine style={style} />}
           className="dir-col-2"
+        />
+        {/* The sound line in a column of its own, the third, under the
+            float button, in the same row as the mixes and releases. */}
+        <Lines
+          items={[]}
+          turn={down(below(2), footAt + mixes + releases - 1)}
+          after={(style) => <SoundLine style={style} />}
+          className="dir-col-3 dir-sound-col"
         />
 
         {/* In the grid, though placed by hand rather than by it, so it is
