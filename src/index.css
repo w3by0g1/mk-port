@@ -715,16 +715,6 @@ html:has(.dir-landing) body {
   opacity: 1;
 }
 
-/* The chapters not on show are a little fainter than the one that is, and
-   each brightens as it comes on show. */
-.dir-chapter-item .dir-caption-title {
-  transition: opacity 0.3s ease;
-}
-
-.dir-chapter-item:not(.dir-chapter-on) .dir-caption-title {
-  opacity: 0.6;
-}
-
 /* The chapter on show is set in the type's bold, a step up from the rest. */
 .dir-chapter-on .dir-caption-title {
   font-weight: 700;
