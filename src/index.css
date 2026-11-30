@@ -720,15 +720,6 @@ html:has(.dir-landing) body {
   font-weight: 700;
 }
 
-/* Under the pointer, a chapter not on show comes up to full, all but at
-   once, as one to press to go to it, and eases back once the pointer has
-   gone. */
-@media (hover: hover) {
-  .dir-chapter-item:not(.dir-chapter-on) .dir-caption-title:hover {
-    opacity: 1;
-    transition-duration: 0.1s;
-  }
-}
 
 /* A piece's caption keeps its own line breaks, under its title, which is
    in the weight of the cards' headings. */
