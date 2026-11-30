@@ -210,7 +210,7 @@ html:has(.dir-dark) body {
    one above on the way out. Only where there is a pointer to hover with, so
    a tap on a phone does not leave a tile stuck dark. */
 @media (hover: hover) {
-  .directory:not(.dir-idle) .dir-tile:hover {
+  .directory:not(.dir-idle):not(.dir-open) .dir-tile:hover {
     --tile: var(--tile-dark);
     transition-duration: 0.1s;
   }
@@ -298,6 +298,53 @@ html:has(.dir-landing) body {
 
 }
 
+/* On a wider screen, the running text of the description and of each
+   chapter is set a little larger than the rest of the tiles' words, the
+   chapters' titles and the bar's among them. */
+@media (min-width: 801px) {
+  .dir-description p {
+    font-size: 1.2em;
+  }
+}
+
+/* The grid's lines, faint and dashed, behind the tiles and over the page's
+   ground, held where the grid is. They go while a project is open, so the work has
+   the window to itself, and come back as it closes. Not on a phone, where
+   the page is a single column and runs on down past the window. */
+.dir-grid-lines {
+  position: absolute;
+  z-index: -1;
+  overflow: visible;
+  /* The tiles' own grey. */
+  color: #d8d8d8;
+  stroke: currentColor;
+  stroke-width: 1;
+  /* Dashed, each line's dashes starting from the grid's own edge, so they
+     fall in step from one line to the next. */
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.dir-open .dir-grid-lines {
+  opacity: 0;
+}
+
+/* Where there is a pointer to hover with, each line is unseen until it is
+   touched; the page sets how far it has faded since (see GridLines in
+   Directory.jsx). */
+@media (hover: hover) {
+  .dir-grid-lines line {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .dir-grid-lines {
+    display: none;
+  }
+}
+
 /* The page gone dark behind an open project that asks for it: the
    buttons' ink taken most of the way down to black, so it keeps a trace of
    their green. The bar, the description and the work stand on it as they
@@ -316,7 +363,7 @@ html:has(.dir-landing) body {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(160deg, #242424, #707070);
+  background: linear-gradient(160deg, #b0b0b0, #707070);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.6s ease;
@@ -380,7 +427,17 @@ html:has(.dir-landing) body {
   scroll-snap-stop: always;
   scroll-margin-top: var(--catch);
   opacity: 0;
-  transition: opacity 0.4s ease;
+  transition:
+    opacity 0.6s ease,
+    filter 0.6s ease,
+    transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform-origin 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Coming on show, a piece's colour and sharpness come back quicker than
+   they go as it leaves; it grows at the same pace either way. */
+.dir-carousel-full .dir-carousel-on {
+  transition-duration: 0.25s, 0.25s, 0.8s, 0.8s;
 }
 
 /* A piece fades up once it has something to show. */
@@ -392,19 +449,182 @@ html:has(.dir-landing) body {
    middle, with the room it does not fill left either side, or above and
    below. The bar and the description lie over it. The last needs room
    under it as deep as `--top` to be caught. */
+/* Every piece the full width of the room beside the bar, so each is the
+   same width and a gap from the bar, as the bar is from the caption, and
+   as tall as its own shape makes it, however tall that is. */
+.dir-carousel-full .dir-carousel-piece {
+  max-height: none;
+}
+
+/* Each is caught with its middle in the middle of the window. Half the
+   window's height above the first and below the last lets even a short
+   one at either end be scrolled to the middle. */
 .dir-carousel-full {
-  padding-bottom: var(--top);
+  padding-top: 50vh;
+  padding-bottom: 50vh;
 }
 
 .dir-carousel-full .dir-carousel-piece {
-  height: calc(100vh - 2 * var(--top));
-  max-height: none;
-  aspect-ratio: auto;
+  scroll-snap-align: center;
+  scroll-margin-top: 0;
+}
+
+/* Run across the window instead, side by side, each piece in the middle of
+   it top to bottom, all of them as wide as the page works out, and each
+   caught a gap in from the bar's right edge, which with the gap the page
+   works out puts it in the middle of the room there. A window's width past
+   the last lets it be caught there too. A piece whose shape is not known
+   yet is kept no taller than the window. */
+.dir-carousel-full.dir-carousel-across {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 100vw 0 calc(var(--left) + var(--gap));
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: calc(var(--left) + var(--gap));
+  /* The piece before, behind the bar, fades a little towards the window's
+     left edge, from as it is at the bar's right edge to half that; the room
+     beside the bar, where the one on show is, is left alone. */
+  -webkit-mask-image: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0.5),
+    #000 var(--left)
+  );
+  mask-image: linear-gradient(to right, rgb(0 0 0 / 0.5), #000 var(--left));
+}
+
+/* A piece's slot is not drawn, and the piece is caught itself; but running
+   across, the slot is drawn, as wide as the piece, and is what is caught,
+   by its left edge, so the piece can be drawn smaller inside it without
+   moving where it is caught, as a browser catches a piece by where it is
+   drawn, and Safari does not catch one by its right edge where it should. */
+.dir-carousel-slot {
+  display: contents;
+}
+
+.dir-carousel-across .dir-carousel-slot {
+  display: block;
+  flex: none;
+  width: var(--wide);
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.dir-carousel-across .dir-carousel-piece {
+  width: 100%;
+  max-height: calc(100vh - 2 * var(--top));
   object-fit: contain;
+  scroll-snap-align: none;
 }
 
 .dir-carousel-piece.dir-ready {
   opacity: 1;
+}
+
+/* On a wider screen, the pieces either side of the one on show are drawn a
+   little smaller and in greys, their colour taken away; softened by a
+   slight blur and partly see through; each grows and comes back as it comes to
+   be the one on show. Running across, each shrinks towards the one on
+   show, so the edge nearest it stays where it is, and the one before keeps
+   its right edge level with the bar's. */
+.dir-carousel-full .dir-carousel-piece.dir-ready:not(.dir-carousel-on) {
+  transform: scale(0.97);
+  opacity: 0.8;
+  filter: grayscale(1) blur(2px);
+}
+
+/* Running across, the blur is graded across each piece instead: the one
+   before blurred most at its far left and not at all at its right, the
+   next the other way about, each sharpest on the side nearest the one on
+   show. A blur cannot be graded on the piece itself, so it is laid over it
+   in two layers, each blurring what is under it, a light
+   blur and a heavy one, each faded out across the piece; they reach a
+   little past it, so its outer edges are softened too. Each comes up as
+   its piece leaves the one on show, and goes as it comes back. */
+.dir-carousel-across .dir-carousel-piece.dir-ready:not(.dir-carousel-on) {
+  filter: grayscale(1);
+}
+
+.dir-carousel-across .dir-carousel-slot {
+  position: relative;
+}
+
+/* The two layers are held to an element of their own in the slot, rather
+   than to the slot, which is what is caught as the list is scrolled: a
+   change to the slot as the one on show changes has Chrome look again for
+   where to catch, and stop a smooth scroll partway. */
+.dir-carousel-haze {
+  display: none;
+}
+
+.dir-carousel-across .dir-carousel-haze {
+  display: block;
+  position: absolute;
+  inset: -32px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.dir-carousel-haze::before,
+.dir-carousel-haze::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  /* Cleared quickly as its piece comes on show, and laid over slowly as
+     it leaves (below). */
+  transition: opacity 0.25s ease;
+}
+
+.dir-carousel-haze::before {
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.dir-carousel-haze::after {
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.dir-haze-before::before,
+.dir-haze-before::after,
+.dir-haze-after::before,
+.dir-haze-after::after {
+  opacity: 1;
+  transition-duration: 0.6s;
+}
+
+/* The light blur, and the heavy one, on the one before: full at its left,
+   and faded out by the stops given. */
+.dir-haze-before::before {
+  -webkit-mask-image: linear-gradient(to right, #000 85%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 85%, transparent 100%);
+}
+
+.dir-haze-before::after {
+  -webkit-mask-image: linear-gradient(to right, #000 45%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 45%, transparent 100%);
+}
+
+/* The same on the next, the other way about. */
+.dir-haze-after::before {
+  -webkit-mask-image: linear-gradient(to left, #000 85%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 85%, transparent 100%);
+}
+
+.dir-haze-after::after {
+  -webkit-mask-image: linear-gradient(to left, #000 45%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 45%, transparent 100%);
+}
+
+/* Running across, each grows from the edge nearest the one on show. */
+.dir-carousel-across .dir-carousel-before {
+  transform-origin: 100% 50%;
+}
+
+.dir-carousel-across .dir-carousel-after {
+  transform-origin: 0 50%;
 }
 
 /* The description under an open project's bar, placed by the page. It is
@@ -418,13 +638,13 @@ html:has(.dir-landing) body {
   color: #5a605d;
 }
 
-/* The words in a piece's caption, its title as well, are a size up on the
-   rest of the page, the description's among them. They are set larger
-   inside the panel rather than the panel itself, so its padding stays the
-   same as every other tile's, and its words keep in line with the bar's
-   above. */
-
-
+/* On a wider screen the description is joined to the foot of the bar, so
+   the two read as one tile: its words come a line's space under the bar's,
+   as one paragraph does under another, the bar's padding and its own
+   making that space between them. */
+.dir-joined {
+  padding-top: 0.3em;
+}
 
 /* Scrolled on past, into the work, it fades away, and back as the page
    comes back up to it. */
@@ -439,25 +659,6 @@ html:has(.dir-landing) body {
   pointer-events: none;
 }
 
-/* Once the pointer has been still a while over an open project's work, its
-   bar, description and caption fade away, and cannot be pressed until they
-   are back, which is as soon as it moves (see STILL_MS in Directory.jsx).
-   On a wider screen only. */
-@media (min-width: 801px) {
-  .dir-shown .dir-chosen,
-  .dir-shown .dir-description {
-    transition:
-      --tile 1.2s ease-in-out,
-      opacity 0.5s ease;
-  }
-
-  .dir-still .dir-chosen,
-  .dir-still .dir-description {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-
 /* The description drawn unseen as a project opens, to be measured. */
 .dir-measuring {
   top: 0;
@@ -466,42 +667,73 @@ html:has(.dir-landing) body {
   animation: none;
 }
 
-/* A piece's caption sits at the right of the window, in the middle of it
-   top to bottom, wherever the window's middle is. As the pieces go by it
-   grows or shrinks to fit what the next one says, about its middle, and
-   the words fade up in it; where the next says nothing, it fades away. Its
-   height is set by the page, to what its words come to and its padding. */
-.dir-caption {
-  top: 50%;
-  transform: translateY(-50%);
+/* The chapters sit under the bar and description, placed by the page, a
+   chapter to a line. Under the one on show, what it says opens out and
+   fades up, as the one before closes and fades away, so the block grows
+   and shrinks downward as the pieces go by. */
+.dir-chapters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dir-chapter-item + .dir-chapter-item {
+  margin-top: 0.25em;
+}
+
+.dir-chapter-words {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.3s ease;
+}
+
+.dir-chapter-words > div {
+  min-height: 0;
   overflow: hidden;
 }
 
-.dir-shown .dir-caption {
-  transition:
-    --tile 1.2s ease-in-out,
-    opacity 0.4s ease,
-    height 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+/* A little apart from the title above it, inside what closes, so nothing
+   is left between the lines while it is closed. */
+.dir-chapter-words > div > :first-child {
+  margin-top: 0.4em;
 }
 
-.dir-caption-gone {
-  opacity: 0;
-  pointer-events: none;
+/* And a little apart from the chapter below it, inside what closes too. */
+.dir-chapter-words > div > :last-child {
+  margin-bottom: 0.5em;
 }
 
-.dir-caption-fade {
-  animation: dir-caption-in 0.4s ease 0.1s backwards;
+.dir-chapter-on .dir-chapter-words {
+  grid-template-rows: 1fr;
+  opacity: 1;
 }
 
-@keyframes dir-caption-in {
-  from {
-    opacity: 0;
+/* The chapters not on show are a little fainter than the one that is, and
+   each brightens as it comes on show. */
+.dir-chapter-item .dir-caption-title {
+  transition: opacity 0.3s ease;
+}
+
+.dir-chapter-item:not(.dir-chapter-on) .dir-caption-title {
+  opacity: 0.6;
+}
+
+/* The chapter on show is set in the type's bold, a step up from the rest. */
+.dir-chapter-on .dir-caption-title {
+  font-weight: 700;
+}
+
+/* Under the pointer, a chapter not on show comes up to full, all but at
+   once, as one to press to go to it, and eases back once the pointer has
+   gone. */
+@media (hover: hover) {
+  .dir-chapter-item:not(.dir-chapter-on) .dir-caption-title:hover {
+    opacity: 1;
+    transition-duration: 0.1s;
   }
-}
-
-/* The block's words keep their size as it grows or shrinks round them. */
-.dir-caption > div > * {
-  font-size: 1.2em;
 }
 
 /* A piece's caption keeps its own line breaks, under its title, which is
@@ -512,31 +744,72 @@ html:has(.dir-landing) body {
 
 .dir-caption-title {
   margin: 0;
-  font-weight: 700;
+  font-weight: 400;
 }
 
-/* The "i" before a caption's title, a little apart from the words. The
-   two are lined up on the words' baseline, which the drawing, having none
-   of its own, stands on by its foot; so its ring sits on the line as the
-   letters do, in any browser. It is as tall as the title's round letters,
-   an S or an O, 0.728 of the type's size in Neue Haas Grotesk Display. Its
-   ring runs to the very edge of the drawing, so the drawing lets its soft
-   edge show past it. */
-.dir-caption-title {
+/* The chapter's ringed number before a caption's title, a little apart
+   from the words. The two are lined up on the words' baseline, which the
+   drawing, having none of its own, stands on by its foot; so its ring sits
+   on the line as the letters do, in any browser. It is a little taller
+   than the title's round letters, an S or an O, which are 0.728 of the
+   type's size in Neue Haas Grotesk Display. Its ring runs to the very edge of the drawing, so
+   the drawing lets its soft edge show past it. */
+/* Each chapter's number and title are a button, stripped of what a
+   browser gives one, that takes the work to the chapter's first piece. */
+.dir-chapter-jump {
+  appearance: none;
   display: flex;
   align-items: baseline;
   gap: 0.35em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.dir-info {
+.dir-chapter {
   flex: none;
-  width: 0.728em;
-  height: 0.728em;
+  width: 0.9em;
+  height: 0.9em;
   overflow: visible;
+  /* Taller than the round letters, it would stand above their middle if
+     left on the line, so it is let down by half the difference, 0.086em,
+     to be centred on them: its middle at 0.45em, theirs at 0.364em. */
+  transform: translateY(0.086em);
 }
 
-.dir-caption-title + * {
-  margin-top: 0.4em;
+/* The number in the ring keeps the one weight, whether its chapter is on
+   show or not, though the title beside it changes. */
+.dir-chapter text {
+  font-weight: 500;
+}
+
+/* The chapter on show has its ring filled in, in the ink of its title, and
+   its number in the panel's own grey, as though cut out of it; easing in
+   and out as the chapter comes and goes. */
+.dir-chapter circle,
+.dir-chapter text {
+  transition: fill 0.3s ease;
+}
+
+.dir-chapter-on .dir-chapter circle {
+  fill: currentColor;
+}
+
+.dir-chapter-on .dir-chapter text {
+  fill: var(--tile);
+}
+
+/* The words picked out in the description and the chapters are set in the
+   type's medium, a step down from its bold, so they stand out from the
+   words round them without weighing the paragraph down. */
+.dir-description strong {
+  font-weight: 500;
 }
 
 /* Paragraphs, and the link at the foot, a line's space apart. */
@@ -727,6 +1000,12 @@ html:has(.dir-landing) body {
 .dir-name {
   font-size: inherit;
   font-weight: 500;
+}
+
+/* What comes before a colon in a name, as in "Case Study:", a weight
+   lighter than the name. */
+.dir-name-lead {
+  font-weight: 400;
 }
 
 /* A select work's star, in the tile's top right corner, centred on the

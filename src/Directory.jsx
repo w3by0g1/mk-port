@@ -134,13 +134,17 @@ function useServicesThatFit(tile) {
   });
 }
 
-// An "i", before a piece's caption title, to say it tells you about the
-// piece: the letter in a ring, both in the ink of the words. The letter is
-// the one on an information sign, a round dot over a stem with a flag at
-// its head and a slab at its foot.
-function Info() {
+// A chapter's number, before a piece's caption title, in a ring, both in
+// the ink of the words, as the "i" on an information sign is. A number of
+// two figures is set a little smaller, to fit inside the ring.
+function Chapter({ number }) {
   return (
-    <svg className="dir-info" viewBox="0 0 16 16" aria-hidden="true">
+    <svg
+      className="dir-chapter"
+      viewBox="0 0 16 16"
+      role="img"
+      aria-label={`Chapter ${number}`}
+    >
       <circle
         cx="8"
         cy="8"
@@ -149,69 +153,375 @@ function Info() {
         stroke="currentColor"
         strokeWidth="1.6"
       />
-      <circle cx="8" cy="5.11" r="1.23" fill="currentColor" />
-      <path
+      <text
+        x="8"
+        y="8"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={number < 10 ? 12 : 9}
         fill="currentColor"
-        d="M6.15 6.77H9.31V11.58H9.85V12.19H6.15V11.58H6.67V7.26H6.15Z"
-      />
+      >
+        {number}
+      </text>
     </svg>
   );
 }
 
-// The caption block, for the piece on show. It stays as the pieces go by:
-// it grows or shrinks to what the next one says, as the words fade up, and
-// fades away, with what the last one said, where the next says nothing,
-// coming back where one does. Until any piece has said something, it is
-// not there at all.
-function Caption({ piece, title, words, style }) {
-  const says = Boolean(title || words);
-  // What it shows: what the piece on show says, or, where it says nothing,
-  // what the last one to say anything said, as the block fades away.
-  const [kept, setKept] = useState(says ? { piece, title, words } : null);
-  if (says && kept?.piece !== piece) setKept({ piece, title, words });
-  // How tall what it shows is, for the block to grow or shrink to.
-  const sizer = useRef(null);
-  const [tall, setTall] = useState(null);
-  const there = kept !== null;
-  useEffect(() => {
-    const el = sizer.current;
-    if (!el) return undefined;
-    const watcher = new ResizeObserver(() => setTall(el.offsetHeight));
-    watcher.observe(el);
-    return () => watcher.disconnect();
-  }, [there]);
-  if (!kept) return null;
+// The chapters of the open project's work, all of them, each its number
+// and title, a chapter to a line. Under the one on show, what it says opens
+// out, and closes again as the next comes on show, so the block grows and
+// shrinks as the pieces go by. `at` is the number of the one on show, or
+// nothing before the first. Pressing a chapter hands `onJump` the place of
+// its first piece in the work.
+function Chapters({ chapters, at, onJump, style }) {
+  if (!chapters.length) return null;
   return (
-    <section
-      className={`dir-tile dir-description dir-caption${says ? "" : " dir-caption-gone"}`}
-      style={{
-        ...style,
-        ...(tall !== null ? { height: `calc(${tall}px + 1.4em)` } : {}),
-      }}
-    >
-      {/* The "i" stays as the words change round it; only the words
-          fade up. */}
-      <div ref={sizer}>
-        {kept.title && (
-          <h3 className="dir-caption-title">
-            <Info />
-            <span key={kept.piece} className="dir-caption-fade">
-              {kept.title}
-            </span>
-          </h3>
-        )}
-        {kept.words && (
-          <div key={kept.piece} className="dir-caption-fade">
-            {Array.isArray(kept.words) ? (
-              <Blocks value={kept.words} />
-            ) : (
-              <p>{kept.words}</p>
+    <section className="dir-tile dir-description dir-caption" style={style}>
+      <ol className="dir-chapters">
+        {chapters.map(({ title, words, piece }, i) => (
+          <li
+            key={i}
+            className={`dir-chapter-item${i + 1 === at ? " dir-chapter-on" : ""}`}
+          >
+            <h3 className="dir-caption-title">
+              <button
+                type="button"
+                className="dir-chapter-jump"
+                onClick={() => onJump(piece)}
+              >
+                <Chapter number={i + 1} />
+                <span>{title}</span>
+              </button>
+            </h3>
+            {words && (
+              <div className="dir-chapter-words">
+                <div>
+                  {Array.isArray(words) ? (
+                    <Blocks value={words} />
+                  ) : (
+                    <p>{words}</p>
+                  )}
+                </div>
+              </div>
             )}
-          </div>
-        )}
-      </div>
+          </li>
+        ))}
+      </ol>
     </section>
   );
+}
+
+// The lines of the grid the tiles are laid on, drawn faintly behind them:
+// one down each side of every column and one along the top and foot of
+// every row, so they run along the edges of the tiles, and one more down
+// the middle of each, dividing every cell in two each way; each from one
+// edge of the grid to the other, through the room where there are no tiles.
+// Measured from the grid as the browser has laid it out, and again whenever
+// it changes size. On a wider screen only (see .dir-grid-lines).
+//
+// Each line is drawn in lengths, one to each side of a cell, from where one
+// line crosses it to where the next does. Where there is a pointer to hover
+// with, they are unseen but where a few ghosts swimming about on their own
+// pass: each length one touches shows, that side of that cell and no more,
+// and those near it not so clearly, and fades away again (see swim).
+function GridLines({ grid }) {
+  const [lines, setLines] = useState(null);
+  const drawn = useRef(null);
+  const there = lines !== null;
+  useEffect(() => {
+    const el = drawn.current;
+    if (!el || !window.matchMedia("(hover: hover)").matches) return undefined;
+    // The lengths lately touched, each with when it first came up, when it
+    // was last touched, how clear it showed, and how long it takes to fade.
+    // Each fades up over FADE_IN from when it first came up, rather than
+    // showing all at once, and away from when it was last touched; touched
+    // again while it shows, it carries on from where it is rather than
+    // coming up from nothing again.
+    const touched = new Map();
+    const clearOf = (was, now) =>
+      Math.max(
+        0,
+        was.clear *
+          Math.min(1, (now - was.born) / FADE_IN) *
+          (1 - (now - was.at) / was.lasts),
+      );
+    // Shows the lengths the way from one place to another passes within
+    // `look.touch` of, and, not so clear, those it passes within `look.near`
+    // of, places
+    // given from the drawing's top left corner. How far a length down the
+    // drawing at `at`, from `start` to `end`, is from the way is measured
+    // where the way comes nearest it across: how far off it is across
+    // there, and how far past either end of it; a length across, the same
+    // the other way.
+    const touch = (from, to, look, now) => {
+      for (const line of el.querySelectorAll("line")) {
+        const down = line.dataset.axis === "x";
+        const at = Number(line.dataset.at);
+        const start = Number(line.dataset.start);
+        const end = Number(line.dataset.end);
+        const [a, b] = down ? [from.x, to.x] : [from.y, to.y];
+        const [c, d] = down ? [from.y, to.y] : [from.x, to.x];
+        const t = a === b ? 0 : Math.min(1, Math.max(0, (at - a) / (b - a)));
+        const along = c + (d - c) * t;
+        const off = Math.hypot(
+          a + (b - a) * t - at,
+          Math.max(0, start - along, along - end),
+        );
+        if (off > look.near) continue;
+        const clear = off <= look.touch ? look.clear : look.clear * NEAR_CLEAR;
+        const was = touched.get(line);
+        if (!was || clear >= clearOf(was, now)) {
+          touched.set(line, {
+            born: was?.born ?? now,
+            at: now,
+            clear,
+            lasts: look.lasts,
+          });
+        }
+      }
+    };
+    const ghostLook = {
+      touch: GHOST_TOUCH,
+      near: GHOST_NEAR,
+      clear: GHOST_CLEAR,
+      lasts: GHOST_TRAIL_MS,
+    };
+    const ghosts = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? []
+      : Array.from({ length: GHOSTS }, () => newGhost(el));
+
+    let frame = 0;
+    let then = performance.now();
+    const tick = (now) => {
+      frame = requestAnimationFrame(tick);
+      const dt = Math.min((now - then) / 1000, 0.05);
+      then = now;
+      // Nothing to see while a project is open, or the page is not.
+      if (document.hidden || el.closest(".dir-open")) return;
+      const { width, height } = el.getBoundingClientRect();
+      ghosts.forEach((ghost) => {
+        const was = { x: ghost.x, y: ghost.y };
+        swim(ghost, dt, width, height, (x, y) => underTile(el, x, y));
+        touch(was, ghost, ghostLook, now);
+      });
+      // Each length touched as clear as is left of it, and let go of once
+      // it has faded.
+      for (const [line, was] of touched) {
+        const clear = clearOf(was, now);
+        line.style.opacity = clear.toFixed(3);
+        if (now - was.at >= was.lasts) touched.delete(line);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [there]);
+  useEffect(() => {
+    const el = grid.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const sizes = (tracks) =>
+        tracks.split(" ").map(parseFloat).filter(Number.isFinite);
+      // Where each line goes, from where the first track starts, the
+      // tracks' sizes and the gap between them: just inside either edge of
+      // each, by half a line's width, so the line runs along the very edge
+      // of a tile and none of it falls in the gap, and down its middle.
+      const along = (tracks, start, gap) => {
+        const at = [];
+        let edge = start;
+        for (const size of sizes(tracks)) {
+          at.push(edge + 0.5, edge + size / 2, edge + size - 0.5);
+          edge += size + gap;
+        }
+        return at;
+      };
+      setLines({
+        left: el.offsetLeft,
+        top: el.offsetTop,
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+        across: along(
+          style.gridTemplateColumns,
+          parseFloat(style.paddingLeft),
+          parseFloat(style.columnGap),
+        ),
+        down: along(
+          style.gridTemplateRows,
+          parseFloat(style.paddingTop),
+          parseFloat(style.rowGap),
+        ),
+      });
+    };
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [grid]);
+  if (!lines) return null;
+  const { left, top, width, height, across, down } = lines;
+  // Each line in lengths, from one line crossing it to the next, and from
+  // the drawing's edge to the first and from the last to the other edge.
+  // Each length's dashes are set going from where they would be had the
+  // line been drawn whole, so they still fall in step from one length to
+  // the next and with the lines beside them.
+  const lengths = (axis, at, crossing, end) => {
+    const stops = [0, ...crossing, end];
+    return stops.slice(0, -1).map((from, i) => {
+      const to = stops[i + 1];
+      const ends =
+        axis === "x"
+          ? { x1: at, x2: at, y1: from, y2: to }
+          : { x1: from, x2: to, y1: at, y2: at };
+      return (
+        <line
+          key={`${axis}${at}:${from}`}
+          data-axis={axis}
+          data-at={at}
+          data-start={from}
+          data-end={to}
+          strokeDashoffset={from}
+          {...ends}
+        />
+      );
+    });
+  };
+  return (
+    <>
+      <svg
+        ref={drawn}
+        className="dir-grid-lines"
+        style={{ left, top, width, height }}
+        aria-hidden="true"
+      >
+        {across.flatMap((x) => lengths("x", x, down, height))}
+        {down.flatMap((y) => lengths("y", y, across, width))}
+      </svg>
+    </>
+  );
+}
+
+// How much less clear a line is shown that a ghost passes near rather than
+// touches.
+const NEAR_CLEAR = 0.6;
+
+// The ghosts that swim about behind the tiles on their own, each showing
+// the lines it crosses: how many; how
+// near, in pixels, each has to come to a line to touch it, and to show it
+// not so clear; how clear at most; how long a line takes to fade, in
+// milliseconds; and how fast each swims, in pixels a second, about which it
+// speeds and slows.
+const GHOSTS = 6;
+// How long a line takes to fade up once a ghost first shows it, in
+// milliseconds.
+const FADE_IN = 300;
+const GHOST_TOUCH = 10;
+const GHOST_NEAR = 50;
+const GHOST_CLEAR = 0.9;
+const GHOST_TRAIL_MS = 2600;
+const GHOST_SPEED = 120;
+
+// Whether a place in the drawing, from its top left corner, is under a
+// tile.
+const underTile = (el, x, y) => {
+  const box = el.getBoundingClientRect();
+  return Boolean(
+    document.elementFromPoint(box.left + x, box.top + y)?.closest(".dir-tile"),
+  );
+};
+
+// A ghost somewhere in the drawing clear of the tiles, if such a place can
+// be found in a few tries, headed any way.
+function newGhost(el) {
+  const { width, height } = el.getBoundingClientRect();
+  let x = 0;
+  let y = 0;
+  for (let tries = 0; tries < 30; tries++) {
+    x = Math.random() * width;
+    y = Math.random() * height;
+    if (!underTile(el, x, y)) break;
+  }
+  return {
+    x,
+    y,
+    avoiding: 0,
+    heading: Math.random() * Math.PI * 2,
+    turn: 0,
+    pace: GHOST_SPEED * (0.8 + Math.random() * 0.4),
+    age: Math.random() * 10,
+  };
+}
+
+// Moves a ghost on by `dt` seconds, as a koi swims: its turning drifts this
+// way and that and settles, so it wanders in long curves; it sways a little
+// either side of where it is headed as it goes; it speeds and slows; it
+// swims right out to the edges and corners, and a little past them out of
+// sight, turning back towards the middle as soon as it is past one; and it
+// keeps to the open water between the tiles, as a koi does round stones:
+// turning aside, to the clearer side, from a tile it is coming up to, and
+// making for the nearest open water if it finds itself under one. Which
+// places are under a tile `blocked` says.
+function swim(ghost, dt, width, height, blocked) {
+  ghost.age += dt;
+  ghost.turn += (Math.random() - 0.5) * 4 * dt;
+  ghost.turn *= 0.4 ** dt;
+  // Whether the way at an angle from where it is headed, so far along, is
+  // under a tile.
+  const shut = (angle, far) =>
+    blocked(
+      ghost.x + Math.cos(ghost.heading + angle) * far,
+      ghost.y + Math.sin(ghost.heading + angle) * far,
+    );
+  // Turns it towards a heading, no faster than `rate` a second.
+  const steer = (towards, rate) => {
+    const off = Math.atan2(
+      Math.sin(towards - ghost.heading),
+      Math.cos(towards - ghost.heading),
+    );
+    ghost.heading += Math.max(-rate * dt, Math.min(rate * dt, off));
+  };
+  if (blocked(ghost.x, ghost.y)) {
+    // Under a tile, it makes for the open water nearest the way it is
+    // headed: of a ring of ways round it, the first clear one, looking
+    // either side of straight on and further round each time.
+    for (let step = 0; step <= 6; step++) {
+      const clear = [step, -step].find(
+        (side) => !shut((side * Math.PI) / 6, 110),
+      );
+      if (clear !== undefined) {
+        steer(ghost.heading + (clear * Math.PI) / 6, 4);
+        break;
+      }
+    }
+    ghost.avoiding = 0;
+  } else if (shut(0, 50) || shut(0, 120)) {
+    // A tile coming up, near or further off: it turns towards whichever
+    // side is open, looking a little to either, or keeps turning the way
+    // it began to if neither or both are.
+    const left = shut(-0.6, 100);
+    const right = shut(0.6, 100);
+    if (left !== right) ghost.avoiding = left ? 1 : -1;
+    ghost.avoiding ||= Math.random() < 0.5 ? -1 : 1;
+    ghost.heading += ghost.avoiding * 3.2 * dt;
+  } else {
+    ghost.avoiding = 0;
+  }
+  // Past an edge, it turns back firmly towards the middle, so it reaches
+  // the corners and slips out of sight, but only for a moment.
+  const beyond = 0;
+  if (
+    ghost.x < -beyond ||
+    ghost.y < -beyond ||
+    ghost.x > width + beyond ||
+    ghost.y > height + beyond
+  ) {
+    steer(Math.atan2(height / 2 - ghost.y, width / 2 - ghost.x), 3);
+  }
+  ghost.heading += ghost.turn * dt;
+  const sway = ghost.heading + 0.3 * Math.sin(ghost.age * 3);
+  const speed = ghost.pace * (0.75 + 0.25 * Math.sin(ghost.age * 1.1));
+  ghost.x += Math.cos(sway) * speed * dt;
+  ghost.y += Math.sin(sway) * speed * dt;
 }
 
 // The mark on a select work's tile. Neither of the page's typefaces has a
@@ -297,7 +607,7 @@ function Project({
             <span className="dir-arrow dir-back" aria-hidden="true">
               {"\u2190\u00a0"}
             </span>
-            {name}
+            <NameWords name={name} />
           </h2>
           {date && <p className="dir-soft dir-fades">{monthOf(date)}</p>}
         </div>
@@ -382,6 +692,18 @@ function LinkList({ links, style }) {
   );
 }
 
+// A project's name, and what comes before a colon in it, as in "Case Study:
+// RADIOproject", set a weight lighter, so it reads as a label to the name.
+function NameWords({ name }) {
+  const [, lead, rest] = /^([^:]+:)\s*(.*)$/.exec(name ?? "") ?? [];
+  if (!lead) return name;
+  return (
+    <>
+      <span className="dir-name-lead">{lead}</span> {rest}
+    </>
+  );
+}
+
 function History({ entries }) {
   return (
     <div className="dir-history">
@@ -401,8 +723,9 @@ function History({ entries }) {
 // The panel under an open project's bar, with what the studio says about
 // it: a paragraph to a block, its bold picked out, as the about card has.
 // One written before the studio could bold it is plain text, a paragraph
-// to each run between blank lines. It sits a gap under the bar and is as
-// wide as it.
+// to each run between blank lines. It is as wide as the bar, and sits a
+// gap under it on a phone; on a wider screen it is joined to it, flush
+// under it, so the two read as one tile (see .dir-joined).
 // The project's link, if it has one, comes at the foot, as it does on the
 // tile.
 function Description({ text, link, bar, onMeasure }) {
@@ -427,12 +750,15 @@ function Description({ text, link, bar, onMeasure }) {
     window.addEventListener("scroll", look, { passive: true });
     return () => window.removeEventListener("scroll", look);
   }, []);
+  const joined = !window.matchMedia(PHONE).matches;
   return (
     <section
       ref={box}
-      className={`dir-tile dir-description${past ? " dir-past-by" : ""}`}
+      className={`dir-tile dir-description${joined ? " dir-joined" : ""}${past ? " dir-past-by" : ""}`}
       style={{
-        top: bar.top + bar.height + bar.gap,
+        // Joined, it is tucked a pixel up under the bar, which is drawn over
+        // it, so no hairline of the page shows between them.
+        top: bar.top + bar.height + (joined ? -1 : bar.gap),
         left: bar.left,
         width: bar.width,
       }}
@@ -568,15 +894,24 @@ const SITE_TITLE = document.title;
 const PRESS_SLOP = 5;
 // What the float button can do with the tiles, each in turn.
 const MODES = ["float", "gravity", "arrange"];
-// How much of the pieces either side of the one on show peeks in above and
-// below it, in pixels, on a wider screen, and the gap between them; the
-// one on show is caught that far down, and is as tall as the window less
-// that much at its top and foot (see `.dir-carousel-full`).
+// On a wider screen, how far down the pieces start, in pixels, and the gap
+// between them. Each is caught with its middle in the middle of the window
+// (see `.dir-carousel-full`), so the start only matters on its way there.
 const PEEK = 40;
-const FULL_GAP = 8;
-// How long the pointer has to be still, in milliseconds, before the words
-// over an open project's work make way for it.
-const STILL_MS = 1500;
+const FULL_GAP = 4;
+// Whether, on a wider screen, an open project's work runs across the
+// window, side by side, rather than down it.
+const ACROSS = true;
+// Whether the page goes dark behind a piece of the work that asks for it in
+// the studio. While this is off, what a piece asks for is let be, and the
+// page stays light.
+const DARK_PIECES = false;
+// Whether an open project's description is shown under its bar on a wider
+// screen. On a phone it always is, as it carries the project's link there.
+const DESCRIPTION_ON_DESKTOP = false;
+// Running across, how big each piece is drawn, as a share of the biggest
+// all of them could be and still fit the window, to leave room round them.
+const ACROSS_SCALE = 0.95;
 // How far the page is scrolled past an open project's description, in
 // pixels, before it fades.
 const PAST = 8;
@@ -589,6 +924,8 @@ function Directory() {
   const [floating, setFloating] = useState(false);
   const nextMode = useRef(0);
   const root = useRef(null);
+  // The grid the tiles are laid on, for the lines drawn behind it.
+  const gridBox = useRef(null);
   const pressedAt = useRef(null);
   const grabbedAt = useRef(null);
   // The project that is open, if one is, and whether its work is up yet,
@@ -607,8 +944,10 @@ function Directory() {
   // opens.
   const [measuring, setMeasuring] = useState(null);
   const measurer = useRef(null);
-  // Which of the open project's pieces is on show, for its caption.
+  // Which of the open project's pieces is on show, for its caption, and
+  // the one a chapter was last pressed to go to, if one was.
   const [piece, setPiece] = useState(0);
+  const [seek, setSeek] = useState(null);
   const openedTile = useRef(null);
   const moving = useRef(false);
   // Whether the page has gone dark behind an open project whose first piece
@@ -638,6 +977,7 @@ function Directory() {
     setMeasuring(tile.offsetWidth);
     setOpened(project);
     setPiece(0);
+    setSeek(null);
     setDark(Boolean(project.media?.[0]?.dark));
     await new Promise((done) =>
       requestAnimationFrame(() => requestAnimationFrame(done)),
@@ -704,41 +1044,6 @@ function Directory() {
       window.removeEventListener("touchstart", snap);
       window.removeEventListener("wheel", snap);
       page.classList.remove("dir-snapping");
-    };
-  }, [showing]);
-
-  // While a project's work is up, its bar, description and caption make way
-  // for it once the pointer has been still a while, and come back as soon
-  // as it moves, or the page is scrolled, pressed or typed at. While the
-  // pointer is on one of them, they stay. On a wider screen only, with a
-  // pointer to be still.
-  useEffect(() => {
-    const desktop =
-      !window.matchMedia(PHONE).matches &&
-      window.matchMedia("(hover: hover)").matches;
-    if (!showing || !desktop) return undefined;
-    const page = root.current;
-    let wait = 0;
-    let onThem = false;
-    const stir = (e) => {
-      if (e?.target?.closest) {
-        onThem = Boolean(e.target.closest(".dir-chosen, .dir-description"));
-      }
-      page.classList.remove("dir-still");
-      clearTimeout(wait);
-      if (!onThem) {
-        wait = setTimeout(() => page.classList.add("dir-still"), STILL_MS);
-      }
-    };
-    const signs = ["pointermove", "pointerdown", "wheel", "keydown"];
-    for (const sign of signs) {
-      window.addEventListener(sign, stir, { passive: true });
-    }
-    stir();
-    return () => {
-      clearTimeout(wait);
-      for (const sign of signs) window.removeEventListener(sign, stir);
-      page.classList.remove("dir-still");
     };
   }, [showing]);
 
@@ -939,9 +1244,16 @@ function Directory() {
   // The open project's link goes at the foot of its description on a phone,
   // where its tile has drawn down to a bar without it; on a wider screen
   // the tile keeps it, and the description goes without.
-  const { title: pieceTitle, caption } = opened?.media?.[piece] ?? {};
+  // Each piece with a title starts a chapter, and what its caption says is
+  // the chapter's; a piece without one is still in the chapter before it.
+  const chapters = (opened?.media ?? [])
+    .map(({ title, caption }, i) => ({ title, words: caption, piece: i }))
+    .filter((c) => c.title);
+  const chapter =
+    opened?.media?.slice(0, piece + 1).filter((m) => m.title).length ?? 0;
   const darkNow =
-    showing && opened ? Boolean(opened.media?.[piece]?.dark) : dark;
+    DARK_PIECES &&
+    (showing && opened ? Boolean(opened.media?.[piece]?.dark) : dark);
   const saysLink = Boolean(
     opened?.link?.label && window.matchMedia(PHONE).matches,
   );
@@ -951,7 +1263,9 @@ function Directory() {
       ref={root}
       className={`directory ${opened ? "dir-open" : ""} ${showing ? "dir-shown" : ""} ${darkNow ? "dir-dark" : ""} ${landed ? "dir-landed" : ""} ${landing ? "dir-landing" : ""}`}
     >
+      <GridLines grid={gridBox} />
       <div
+        ref={gridBox}
         className="dir-grid"
         style={{ "--dir-rows": rowsFor(stacked) }}
         {...dragIsNotAClick}
@@ -1052,38 +1366,45 @@ function Directory() {
 
         {/* In the grid, though placed by hand rather than by it, so it is
             sized and set as every other tile is. */}
-        {opened && showing && (opened.description || saysLink) && (
-          <Description
-            text={opened.description}
-            link={saysLink ? opened.link : null}
-            bar={showing}
-            onMeasure={setSaid}
-          />
-        )}
+        {opened &&
+          showing &&
+          (window.matchMedia(PHONE).matches || DESCRIPTION_ON_DESKTOP) &&
+          (opened.description || saysLink) && (
+            <Description
+              text={opened.description}
+              link={saysLink ? opened.link : null}
+              bar={showing}
+              onMeasure={setSaid}
+            />
+          )}
         {/* The description, unseen, as wide as the tile, measured as the
             project opens; on a wider screen only, where it is centred. */}
         {measuring &&
           opened?.description &&
+          DESCRIPTION_ON_DESKTOP &&
           !window.matchMedia(PHONE).matches && (
             <section
               ref={measurer}
-              className="dir-tile dir-description dir-measuring"
+              className="dir-tile dir-description dir-joined dir-measuring"
               style={{ width: measuring }}
               aria-hidden="true"
             >
               <DescriptionWords text={opened.description} />
             </section>
           )}
-        {/* The title and caption of the piece on show, at the right of
-            the window and in the middle of it, top to bottom, on a screen
-            wide enough. */}
+        {/* The project's chapters, the one on show opened out, under the
+            bar and description, a gap below them, on a screen wide enough. */}
         {opened && showing && !window.matchMedia(PHONE).matches && (
-          <Caption
+          <Chapters
             key={opened._id}
-            piece={piece}
-            title={pieceTitle}
-            words={caption}
-            style={{ right: showing.left, width: showing.width }}
+            chapters={chapters}
+            at={chapter}
+            onJump={(to) => setSeek({ to })}
+            style={{
+              top: showing.top + showing.height + (said || 0) + showing.gap,
+              left: showing.left,
+              width: showing.width,
+            }}
           />
         )}
       </div>
@@ -1107,18 +1428,25 @@ function Directory() {
                   catchAt: bar.top + bar.height + bar.gap,
                 }
               : {
-                  // The whole window, each piece filling it but for the
-                  // ends of the ones before and after it, under the bar and
-                  // description, which lie over it.
+                  // The window's height, each piece filling it but for the
+                  // ends of the ones before and after it, in the space to
+                  // the right of the bar, description and caption, a gap
+                  // from them and out to the page's right margin.
+                  // Running across, the room starts right at the bar's
+                  // right edge, and the pieces are spaced in it by the page
+                  // (see Carousel).
                   top: PEEK + FULL_GAP,
-                  left: 0,
-                  right: 0,
+                  left: bar.left + bar.width + (ACROSS ? 0 : bar.gap),
+                  right: bar.left,
                   full: true,
+                  across: ACROSS,
+                  scale: ACROSS_SCALE,
                 }
           }
           gap={window.matchMedia(PHONE).matches ? bar.gap : FULL_GAP}
           shown={Boolean(showing)}
           onShowing={setPiece}
+          seek={seek}
         />
       )}
     </div>

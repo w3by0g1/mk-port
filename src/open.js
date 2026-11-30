@@ -186,13 +186,13 @@ export async function openTile(
   // or, where the page asks for another, that. A phone's is further down,
   // clear of the point near the top of the window that Safari takes its
   // own bar's colour from. On a wider screen, it and what is `below` it,
-  // the description, a gap under it, are set in the middle of the window,
-  // top to bottom, though no higher than that margin.
+  // the description, joined flush to its foot, are set in the middle of the
+  // window, top to bottom, though no higher than that margin.
   const gap = parseFloat(grid.rowGap);
   const fromTop =
     parseFloat(getComputedStyle(root).getPropertyValue("--bar-top")) ||
     parseFloat(grid.paddingTop);
-  const together = firstLine + (below ? gap + below : 0);
+  const together = firstLine + below;
   const top = drawsDown
     ? fromTop
     : Math.max(fromTop, (window.innerHeight - together) / 2);

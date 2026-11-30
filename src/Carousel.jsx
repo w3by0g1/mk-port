@@ -24,7 +24,7 @@
 // something to show, without waiting to be scrolled to, so they do not all
 // share the line at once, and each is there before it is scrolled to.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { loopAgain } from "./loopAgain.js";
 
 // How far a scroll has to go, in pixels, to count as a step, and how long a
@@ -51,18 +51,95 @@ const shapes = new Map();
 const sized = (url, width) => `${url}?w=${width}&auto=format&q=82`;
 const fromSanity = (url) => url.includes("cdn.sanity.io/images/");
 
+// Whether the pieces run across, side by side, rather than down.
+const runsAcross = (list) => list.classList.contains("dir-carousel-across");
+
+// How far the list is scrolled the way its pieces run, and scrolling it.
+const scrolledBy = (list) =>
+  runsAcross(list) ? list.scrollLeft : list.scrollTop;
+const scrollList = (list, to, behavior) =>
+  list.scrollTo(
+    runsAcross(list) ? { left: to, behavior } : { top: to, behavior },
+  );
+
+// How far the list is scrolled when a piece is caught: with its top where
+// the first piece starts; or, where each has the window to itself, with its
+// middle in the middle of the window, or, running across, with its left
+// edge where the first piece starts, a gap from the bar.
+const caughtAt = (list, piece) => {
+  const style = getComputedStyle(list);
+  // Running across, by its slot, which is where it is laid out, and which
+  // the piece's own place is measured from.
+  if (runsAcross(list)) {
+    const slot = piece.closest(".dir-carousel-slot") ?? piece;
+    return slot.offsetLeft - parseFloat(style.paddingLeft);
+  }
+  return list.classList.contains("dir-carousel-full")
+    ? piece.offsetTop + piece.offsetHeight / 2 - list.clientHeight / 2
+    : piece.offsetTop - parseFloat(style.paddingTop);
+};
+
+// A piece's shape, as wide over tall: a picture's from Sanity, a video's
+// once it has been seen, given as `seen`; nothing until then.
+const ratioOf = ({ video, shape }, seen) => {
+  if (!video)
+    return shape?.width && shape?.height ? shape.width / shape.height : null;
+  const [w, h] = (seen ?? "").split(" / ").map(Number);
+  return w && h ? w / h : null;
+};
+
+// Running across, the tallest shape a piece is shown at, as wide over tall:
+// one taller than this, a phone's portrait video, is cut down to it, from
+// the middle.
+const TALLEST = 4 / 5;
+
 // A piece of work, unseen until it can be shown whole.
-function Piece({ url, video, shape, first, width }) {
+// `from` is where it is from the one on show: before it, less than 0; after
+// it, more; or 0, the one on show. `upright`, running across, is how tall a
+// piece taller than it is wide is drawn, in pixels: as tall as that, as
+// wide as its shape, cut down to no taller than TALLEST, makes it, in the
+// middle of its slot. `seen` is a video's shape, once it is known, which
+// `onShape` is told of when it first is.
+function Piece({
+  url,
+  video,
+  shape,
+  seen,
+  first,
+  width,
+  from,
+  upright,
+  onShape,
+}) {
   const [ready, setReady] = useState(false);
   const shown = () => setReady(true);
-  const className = `dir-carousel-piece${ready ? " dir-ready" : ""}`;
+  const side =
+    from < 0
+      ? " dir-carousel-before"
+      : from > 0
+        ? " dir-carousel-after"
+        : " dir-carousel-on";
+  const className = `dir-carousel-piece${ready ? " dir-ready" : ""}${side}`;
+  // Taller than wide, running across: drawn `upright` tall, as wide as its
+  // shape makes it, cut down from the middle to TALLEST if taller.
+  const ratio = ratioOf({ video, shape }, seen);
+  const cut =
+    upright && ratio && ratio < 1
+      ? {
+          aspectRatio: String(Math.max(ratio, TALLEST)),
+          objectFit: "cover",
+          width: "auto",
+          height: `${upright}px`,
+          marginInline: "auto",
+        }
+      : null;
 
   if (video) {
-    const known = shapes.get(url);
+    const known = seen;
     return (
       <video
         className={className}
-        style={known ? { aspectRatio: known } : undefined}
+        style={cut ?? (known ? { aspectRatio: known } : undefined)}
         // From just after its start, which has Safari on a phone fetch
         // and show its first frame before it is played, as it otherwise
         // leaves a video blank until then.
@@ -73,7 +150,10 @@ function Piece({ url, video, shape, first, width }) {
         preload={first ? "auto" : "metadata"}
         onLoadedMetadata={(e) => {
           const { videoWidth, videoHeight } = e.currentTarget;
-          if (videoWidth) shapes.set(url, `${videoWidth} / ${videoHeight}`);
+          if (!videoWidth) return;
+          const found = `${videoWidth} / ${videoHeight}`;
+          shapes.set(url, found);
+          onShape?.(url, found);
         }}
         onLoadedData={shown}
         onEnded={loopAgain}
@@ -86,7 +166,10 @@ function Piece({ url, video, shape, first, width }) {
     <img
       className={className}
       style={
-        shape ? { aspectRatio: `${shape.width} / ${shape.height}` } : undefined
+        cut ??
+        (shape
+          ? { aspectRatio: `${shape.width} / ${shape.height}` }
+          : undefined)
       }
       src={pipeline ? sized(url, 1920) : url}
       srcSet={
@@ -106,11 +189,64 @@ function Piece({ url, video, shape, first, width }) {
 // `frame` is where the pieces go: how far down the first starts, which is
 // also where each is caught, and how far in from the left and right they
 // run, and, if it is not where the first starts, where each is caught; or
-// that each fills the whole window, `full`.
+// that each fills the whole window, `full`, and if so whether they run
+// `across` it, side by side, rather than down it.
 // `gap` is the space between them. `shown` is whether it has come up.
-function Carousel({ project, frame, gap, shown, onShowing }) {
+// `seek` is a piece to go to, by its place in the list, as `{ to }`; a new
+// one each time, so pressing the same chapter twice goes there twice.
+//
+// Where each has the window's height to itself, `full`, every piece is the
+// full width of the room beside the bar, a gap from it, and as tall as its
+// shape makes it; one taller than the window runs on past its foot. Each is
+// caught with its middle in the middle of the window, the first as well,
+// which it starts at. Where they run `across` instead, side by side, each
+// is the same width, the widest all of them can be and still fit the
+// window's height, in the middle of the window top to bottom, and is caught
+// in the middle of the room beside the bar, the pieces as far apart as the
+// one on show is from either side of that room.
+function Carousel({ project, frame, gap, shown, onShowing, seek }) {
   const media = project.media ?? [];
   const scroller = useRef(null);
+  // How wide each piece is drawn. Running across, every piece as wide as
+  // the narrowest of those wider than they are tall, for its shape, can be
+  // and still fit the window's height, or the room there is, if that is
+  // less, and of that the share `frame.scale` asks for; drawn again as each
+  // video's shape comes to be known, and at that share of the room until
+  // then. A piece taller than it is wide plays no part in it: it is drawn
+  // as tall as the window allows, at that same share (see Piece), so one
+  // phone video does not hold every piece in its project to its width.
+  //
+  // The videos' shapes are kept here, as they come to be known, rather than
+  // read from where they are kept between openings: this page is compiled
+  // to hold on to what it worked out until what it was worked out from
+  // changes, and a shape changing out of its sight would not be noticed.
+  const [seen, setSeen] = useState(() => Object.fromEntries(shapes));
+  const sawShape = (url, found) =>
+    setSeen((was) => (was[url] === found ? was : { ...was, [url]: found }));
+  const across = frame.full && frame.across;
+  const room = window.innerWidth - frame.left - frame.right;
+  const high = window.innerHeight - 2 * frame.top;
+  const scale = frame.scale ?? 1;
+  const ratios = media
+    .map((item) => ratioOf(item, seen[item.url]))
+    .filter(Boolean);
+  const wider = ratios.filter((ratio) => ratio >= 1);
+  // Only pieces taller than wide: the widest they can be, cut to TALLEST.
+  const basis = wider.length
+    ? Math.min(...wider)
+    : ratios.length
+      ? Math.max(Math.max(...ratios), TALLEST)
+      : null;
+  const wide = across
+    ? (basis ? Math.min(room, high * basis) : room) * scale
+    : room;
+  // Running across, the one on show sits in the middle of the room, and
+  // the pieces are as far apart as it is from either side of the room; so
+  // the one before ends level with the bar's right edge, and the next
+  // starts at the page's right margin.
+  const apart = frame.full && frame.across ? (room - wide) / 2 : gap;
+  // Which piece is on show, by its place in the list.
+  const [onShow, setOnShow] = useState(0);
 
   useEffect(() => {
     const list = scroller.current;
@@ -215,12 +351,12 @@ function Carousel({ project, frame, gap, shown, onShowing }) {
       frame = 0;
       const pieces = [...list.querySelectorAll(".dir-carousel-piece")];
       if (!pieces.length) return;
-      const top = parseFloat(getComputedStyle(list).paddingTop);
-      const off = (piece) => Math.abs(piece.offsetTop - top - list.scrollTop);
+      const off = (piece) => Math.abs(caughtAt(list, piece) - scrolledBy(list));
       let at = 0;
       pieces.forEach((piece, i) => {
         if (off(piece) < off(pieces[at])) at = i;
       });
+      setOnShow(at);
       onShowing(at);
     };
     const scrolled = () => {
@@ -235,6 +371,24 @@ function Carousel({ project, frame, gap, shown, onShowing }) {
     // `onShowing` is a state setter, the same from one draw to the next.
   }, [onShowing]);
 
+  // Where each is caught in the middle of the window, the list starts with
+  // the first there, both as it is put in, unseen, and as it comes up, by
+  // when the first may have taken its own shape.
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    const first = list?.querySelector(".dir-carousel-piece");
+    if (!first || !list.classList.contains("dir-carousel-full")) return;
+    scrollList(list, caughtAt(list, first), "instant");
+  }, [shown]);
+
+  // Going to a piece asked for, as a chapter is pressed.
+  useEffect(() => {
+    const list = scroller.current;
+    const piece = list?.querySelectorAll(".dir-carousel-piece")[seek?.to];
+    if (!piece) return;
+    scrollList(list, caughtAt(list, piece), "smooth");
+  }, [seek]);
+
   useEffect(() => {
     const list = scroller.current;
     if (!list || !shown) return undefined;
@@ -242,31 +396,34 @@ function Carousel({ project, frame, gap, shown, onShowing }) {
 
     // The piece nearest to being caught, and on to the next or the last.
     const go = (by) => {
-      const top = parseFloat(getComputedStyle(list).paddingTop);
-      const caughtAt = (piece) => piece.offsetTop - top;
+      const off = (piece) => Math.abs(caughtAt(list, piece) - scrolledBy(list));
       let at = 0;
       pieces.forEach((piece, i) => {
-        const off = Math.abs(caughtAt(piece) - list.scrollTop);
-        if (off < Math.abs(caughtAt(pieces[at]) - list.scrollTop)) at = i;
+        if (off(piece) < off(pieces[at])) at = i;
       });
       const next = pieces[Math.min(Math.max(at + by, 0), pieces.length - 1)];
-      list.scrollTo({ top: caughtAt(next), behavior: "smooth" });
+      scrollList(list, caughtAt(list, next), "smooth");
     };
 
     // Scrolling over what lies over the pieces, the bar and the
     // description, is passed on to them a step at a time: once for each
     // gesture, and a new gesture starts after a pause, so a trackpad's long
     // run of scrolling after a flick does not carry on through the pieces.
+    // Where they run across, a scroll down over the pieces themselves is
+    // passed on too, as they cannot be scrolled down; one across them is
+    // theirs, as is any scroll over them where they run down.
     const gesture = { sum: 0, last: 0, spent: false };
     const passOn = (e) => {
-      if (list.contains(e.target)) return;
+      const across = runsAcross(list);
+      const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (list.contains(e.target) && (!across || sideways)) return;
       if (e.timeStamp - gesture.last > GESTURE_GAP) {
         gesture.sum = 0;
         gesture.spent = false;
       }
       gesture.last = e.timeStamp;
       if (gesture.spent) return;
-      gesture.sum += e.deltaY;
+      gesture.sum += across && sideways ? e.deltaX : e.deltaY;
       if (Math.abs(gesture.sum) > STEP) {
         go(Math.sign(gesture.sum));
         gesture.spent = true;
@@ -289,28 +446,46 @@ function Carousel({ project, frame, gap, shown, onShowing }) {
   return (
     <div
       ref={scroller}
-      className={`dir-carousel${shown ? " dir-carousel-shown" : ""}${frame.full ? " dir-carousel-full" : ""}`}
+      className={`dir-carousel${shown ? " dir-carousel-shown" : ""}${frame.full ? " dir-carousel-full" : ""}${frame.full && frame.across ? " dir-carousel-across" : ""}`}
       style={{
         "--top": `${frame.top}px`,
         "--catch": `${frame.catchAt ?? frame.top}px`,
         "--left": `${frame.left}px`,
         "--right": `${frame.right}px`,
-        "--gap": `${gap}px`,
+        "--gap": `${apart}px`,
+        "--wide": `${wide}px`,
       }}
     >
       {/* Where each piece is caught somewhere other than where the first
           starts, as on a phone, the start is caught as well, which is
           where the page is scrolled back up to what is over the work. */}
       {frame.catchAt != null && <div className="dir-carousel-start" />}
+      {/* Each piece in a slot of its own, which, running across, is what
+          is caught, so the piece can be drawn smaller inside it without
+          moving where it is caught; otherwise the slot is not drawn at all,
+          and the piece is caught itself (see .dir-carousel-slot). */}
       {media.map(({ url, video, shape }, i) => (
-        <Piece
-          key={url}
-          url={url}
-          video={video}
-          shape={shape}
-          first={i === 0}
-          width={window.innerWidth - frame.left - frame.right}
-        />
+        <div key={url} className="dir-carousel-slot">
+          {/* The graded blur over a piece either side of the one on show,
+              running across (see .dir-carousel-haze). */}
+          <div
+            className={`dir-carousel-haze${i < onShow ? " dir-haze-before" : i > onShow ? " dir-haze-after" : ""}`}
+            aria-hidden="true"
+          />
+          <Piece
+            url={url}
+            video={video}
+            shape={shape}
+            seen={seen[url]}
+            first={i === 0}
+            // On a wider screen the others are washed out and drawn smaller
+            // (see .dir-carousel-on).
+            from={i - onShow}
+            width={wide}
+            upright={across ? high * scale : null}
+            onShape={sawShape}
+          />
+        </div>
       ))}
     </div>
   );
