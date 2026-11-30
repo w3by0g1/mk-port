@@ -131,6 +131,10 @@ html:has(.dir-dark) body {
   grid-column: 3;
 }
 
+.dir-grid > .dir-col-4 {
+  grid-column: 4;
+}
+
 .dir-grid > .dir-links {
   grid-column: 2 / -1;
 }
@@ -1374,6 +1378,7 @@ html:has(.dir-landing) body {
 
   .dir-grid > .dir-col-2,
   .dir-grid > .dir-col-3,
+  .dir-grid > .dir-col-4,
   .dir-grid > .dir-links,
   .dir-grid > .dir-placed {
     grid-column: 1;
@@ -1425,7 +1430,6 @@ html:has(.dir-landing) body {
 
   .dir-float,
   .dir-sound,
-  .dir-sound-col,
   .dir-caption {
     display: none;
   }

@@ -669,6 +669,11 @@ function Card({
 
 // The links, a column of three at a time.
 const LINKS_DOWN = 3;
+// How many lines go down a column along the foot, and the columns they go
+// in, left to right.
+const PER_COLUMN = 5;
+const COLUMNS = ["", "dir-col-2", "dir-col-3", "dir-col-4"];
+
 const inThrees = (links) =>
   Array.from({ length: Math.ceil(links.length / LINKS_DOWN) }, (_, i) =>
     links.slice(i * LINKS_DOWN, (i + 1) * LINKS_DOWN),
@@ -1236,6 +1241,16 @@ function Directory() {
   // column after the other, and the links last. The float button is not
   // shown there.
   const mixes = profile.mixes?.length ?? 0;
+  // The lines along the foot, five to a column, and room after the last
+  // for the sound line, which needs a column of its own if the last is full.
+  const footLines = [...(profile.mixes ?? []), ...(profile.releases ?? [])];
+  const footColumns = [];
+  for (let i = 0; i < footLines.length; i += PER_COLUMN) {
+    footColumns.push(footLines.slice(i, i + PER_COLUMN));
+  }
+  if (!footColumns.length || footColumns.at(-1).length === PER_COLUMN) {
+    footColumns.push([]);
+  }
   const releases = (profile.releases?.length ?? 0) + 1;
   const pastAt = 1 + projects.length;
   const footAt = pastAt + 2;
@@ -1356,20 +1371,37 @@ function Directory() {
           )}
         </Card>
 
-        <Lines items={profile.mixes} turn={down(below(2), footAt)} />
-        <Lines
-          items={profile.releases}
-          turn={down(below(2), footAt + mixes)}
-          className="dir-col-2"
-        />
-        {/* The sound line in a column of its own, the third, under the
-            float button, in the same row as the mixes and releases. */}
-        <Lines
-          items={[]}
-          turn={down(below(2), footAt + mixes + releases - 1)}
-          after={(style) => <SoundLine style={style} />}
-          className="dir-col-3 dir-sound-col"
-        />
+        {/* On a phone, the mixes and then the releases, as they always
+            were, the sound line (not shown there) after the releases. On a
+            wider screen, the mixes and then the releases, five to a column,
+            column after column, and the sound line after the last of them,
+            in the last column if there is room in it, or a column of its
+            own. */}
+        {window.matchMedia(PHONE).matches && (
+          <>
+            <Lines items={profile.mixes} turn={down(below(2), footAt)} />
+            <Lines
+              items={profile.releases}
+              turn={down(below(2), footAt + mixes)}
+              after={(style) => <SoundLine style={style} />}
+              className="dir-col-2"
+            />
+          </>
+        )}
+        {!window.matchMedia(PHONE).matches &&
+          footColumns.map((items, i) => (
+            <Lines
+              key={i}
+              items={items}
+              turn={down(below(2), footAt + i * PER_COLUMN)}
+              after={
+                i === footColumns.length - 1
+                  ? (style) => <SoundLine style={style} />
+                  : undefined
+              }
+              className={COLUMNS[i] ?? ""}
+            />
+          ))}
 
         {/* In the grid, though placed by hand rather than by it, so it is
             sized and set as every other tile is. */}
