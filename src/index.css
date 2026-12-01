@@ -726,7 +726,7 @@ html:has(.dir-landing) body {
 /* And set a little larger, its title and what it says, easing up as it
    comes on show and back down as it goes. */
 .dir-chapter-on .dir-caption-title {
-  font-size: 1.04em;
+  font-size: 1.22em;
 }
 
 @media (min-width: 801px) {
@@ -755,8 +755,11 @@ html:has(.dir-landing) body {
   white-space: pre-line;
 }
 
+/* The size a browser gives such a heading of its own, set here so the
+   one on show can be made larger than it (below). */
 .dir-caption-title {
   margin: 0;
+  font-size: 1.17em;
   font-weight: 400;
 }
 
